@@ -13,7 +13,7 @@ import {
   initThumbObserver, getThumbObserver, resetThumbObserver, resetFailedThumbs,
   PLAY_SVG, IMG_FILTER_ICON, VID_FILTER_ICON, AUD_FILTER_ICON, SEARCH_SVG, GEAR_SVG,
   S, getSetting, applyCustomThemeVars,
-  progressPoller, formatProgress,
+  progressPoller, formatProgress, confirmClick,
 } from "./sbg-core.js";
 
 import { SectionRegistry } from "./sbg-section-registry.js";
@@ -765,6 +765,42 @@ export function initGallery(mountEl, config) {
     } else if (isAudio(it)) {
       thumbWrap.appendChild(h("span", { class: "sbg-card__video-badge", text: (it.ext || "").replace(".", "").toUpperCase() }));
     }
+    const delBtn = h("button", {
+      class: "sbg-card__delete",
+      type: "button",
+      text: "🗑",
+      title: "Delete file",
+      onclick: (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+      },
+    });
+
+    confirmClick(delBtn, async () => {
+      try {
+        const resp = await fetch("/sidebar_gallery/delete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ root_id: it.root_id, relpath: it.relpath }),
+        });
+        if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`);
+
+        const sameRelpath = (x) => x.relpath === it.relpath && x.root_id === it.root_id;
+        state.allItems = state.allItems.filter((x) => !sameRelpath(x));
+        if (Array.isArray(_dataCache.items[it.root_id])) {
+          _dataCache.items[it.root_id] = _dataCache.items[it.root_id].filter(
+            (x) => x.relpath !== it.relpath
+          );
+        }
+        _metaCache.delete(`${it.root_id}:${it.relpath}`);
+        refilter();
+        showToast(`Deleted ${it.filename}`);
+      } catch (err) {
+        showToast(`Delete failed: ${err?.message || err}`, 4000);
+      }
+    }, { label: "Del?", armMs: 2000 });
+
+    thumbWrap.appendChild(delBtn);
 
     const card = h("div", {
       class: "sbg-card sbg-card--virtual",
@@ -777,6 +813,11 @@ export function initGallery(mountEl, config) {
         h("div", { class: "sbg-card__meta", text: `${fmtBytes(it.size)} · ${timeAgo(it.mtime)}` }),
       ]),
     ]);
+
+    const infoEl = card.querySelector(".sbg-card__info");
+    infoEl.style.position = "relative";
+    delBtn.style.cssText = "position:absolute;right:6px;bottom:6px;padding:2px 6px;font-size:12px;cursor:pointer;";
+    infoEl.appendChild(delBtn);
 
     if (it._matchedFields && state._searchMatches) {
       const _renames = getSectionRenames();
@@ -1885,6 +1926,17 @@ export function initGallery(mountEl, config) {
     qInput.focus();
   };
   document.addEventListener("sbg-search-submit", window._sbgSearchSubmitHandler);
+
+  /* Because why not remove deletions immediately instead of waiting for rescan? */
+  document.addEventListener("sbg-item-deleted", (e) => {
+    const { root_id, relpath } = e.detail || {};
+    if (!relpath) return;
+    if (Array.isArray(_dataCache.items[root_id])) {
+      _dataCache.items[root_id] = _dataCache.items[root_id].filter((x) => x.relpath !== relpath);
+    }
+    state.allItems = state.allItems.filter((x) => !(x.root_id === root_id && x.relpath === relpath));
+    refilter();
+  });
 
   /* Kind + sort event listeners */
 

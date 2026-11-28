@@ -2104,6 +2104,34 @@ async def _save_preset(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "filename": f"{safe_name}.json"})
 
 
+# BECAUSE SOMETIMES WE WANT TO DELETE WHILE WE SKIM THROUGH AND BROWSE
+@routes.post("/sidebar_gallery/delete")
+async def _sbg_delete_file(request: web.Request) -> web.Response:
+    """Delete a media file inside a configured sidebar gallery root."""
+    body, err = await _json_dict_body(request)
+    if err is not None:
+        return err
+
+    root_id = str(body.get("root_id") or "output").strip()
+    relpath = str(body.get("relpath") or "").strip()
+    if not root_id or not relpath:
+        return web.json_response({"error": "Missing root_id or relpath"}, status=400)
+
+    root = _find_root(root_id)
+    if root is None:
+        return web.json_response({"error": "Unknown root_id"}, status=404)
+
+    try:
+        full = safe_join(root.path, relpath)
+    except ValueError:
+        return web.json_response({"error": "Invalid path"}, status=400)
+
+    if not os.path.isfile(full):
+        return web.json_response({"error": "File not found"}, status=404)
+
+    os.remove(full)
+    return web.json_response({"ok": True, "relpath": relpath})
+
 # Layout Editor: all unique metadata keys
 
 @routes.get("/sidebar_gallery/meta_keys")

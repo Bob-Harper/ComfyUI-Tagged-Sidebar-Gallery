@@ -8,7 +8,7 @@
 import { app } from "../../scripts/app.js";
 
 import {
-  ensureCss, h, api, fmtBytes, pj, kvRow,
+  ensureCss, h, api, fmtBytes, pj, kvRow, confirmClick,
   showToast, copyText, fileUrl, isVideo, isAudio, mediaKey, kindIcon,
   AUDIO_ICON,
   _metaCache, _metaCacheAPI, _mediaState,
@@ -169,6 +169,43 @@ export function openLightbox(_initialItems, startItemOrIndex, openEvent) {
 
   const compareBtn = h("button", { class: "sbg-btn sbg-btn--sm", text: COMPARE_LABEL, title: `Compare with another file${keyCompare ? ` (${keyCompare})` : ""}` });
 
+  const deleteBtn = h("button", {
+    class: "sbg-btn sbg-btn--sm",
+    text: "🗑 Delete",
+    title: "Delete current file",
+  });
+
+  confirmClick(deleteBtn, async () => {
+    try {
+      const cur = items[idx];
+      if (!cur) return;
+
+      const resp = await fetch("/sidebar_gallery/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ root_id: cur.root_id, relpath: cur.relpath }),
+      });
+      if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`);
+
+      _metaCache.delete(`${cur.root_id}:${cur.relpath}`);
+      items.splice(idx, 1);
+
+      document.dispatchEvent(new CustomEvent("sbg-item-deleted", {
+        detail: { root_id: cur.root_id, relpath: cur.relpath },
+      }));
+
+      showToast(`Deleted ${cur.filename}`);
+
+      if (items.length === 0) {
+        destroy();
+      } else {
+        goTo(Math.min(idx, items.length - 1));
+      }
+    } catch (e) {
+      showToast(`Delete failed: ${e?.message || e}`, 4000);
+    }
+  }, { label: "Del?", armMs: 2000 });
+
   if (!getSetting(S.LB_SHOW_DOWNLOAD, true)) dlBtn.style.display = "none";
   if (!getSetting(S.LB_SHOW_COPY_PROMPT, true)) copyPromptBtn.style.display = "none";
   if (!getSetting(S.LB_SHOW_COPY_WF, true)) copyWfBtn.style.display = "none";
@@ -188,7 +225,7 @@ export function openLightbox(_initialItems, startItemOrIndex, openEvent) {
 
   const bottomBar = h("div", { class: "sbg-lb__bottom" }, [
     bottomName,
-    h("div", { class: "sbg-lb__bottom-actions" }, [dlBtn, copyPromptBtn, copyWfBtn, loadWfBtn, compareBtn]),
+    h("div", { class: "sbg-lb__bottom-actions" }, [dlBtn, copyPromptBtn, copyWfBtn, loadWfBtn, compareBtn, deleteBtn]),
   ]);
 
   const mediaArea = h("div", { class: "sbg-lb__media-area" }, [
